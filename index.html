@@ -5,7 +5,9 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Aesthetics Medical Declaration</title>
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@picocss/pico@1/css/pico.min.css">
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    
+    <!-- ספריית QR מודרנית ומהירה התומכת ב-UTF-8 ועברית באופן טבעי -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrious/4.0.2/qrious.min.js"></script>
     <script src="translations.js"></script>
     <style>
         body { padding: 15px; max-width: 700px; margin: 0 auto; font-family: system-ui, sans-serif; }
@@ -14,9 +16,8 @@
         .grid-checkboxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; margin-bottom: 20px; }
         .q-card { background: var(--card-background-color); padding: 12px; border-radius: 8px; margin-bottom: 12px; border: 1px solid #e0e0e0; }
         .radio-group { display: flex; gap: 20px; margin: 8px 0; }
-        canvas { border: 1px solid #ccc; border-radius: 8px; width: 100%; height: 140px; touch-action: none; background: #fff; }
         .qr-card { text-align: center; padding: 20px; border: 2px dashed #008080; border-radius: 12px; display: none; }
-        #qrcode { display: flex; justify-content: center; margin-top: 15px; }
+        #qrcode-container { display: flex; justify-content: center; margin-top: 15px; }
     </style>
 </head>
 <body>
@@ -40,89 +41,21 @@
         <h4 id="t-questionsTitle"></h4>
         <div id="questionsContainer"></div>
 
-        <!-- 3. הצהרה וחתימה -->
-        <hr>
-        <h4 id="t-signature"></h4>
-        <p id="t-declarationText" style="font-size: 0.85rem; color: #555;"></p>
-        <canvas id="sigCanvas"></canvas>
-        <button type="button" class="outline contrast" id="t-clearSig" onclick="clearCanvas()" style="margin-top: 5px;">נקה חתימה</button>
-
         <button type="submit" id="t-generateQr" style="margin-top: 20px; font-weight: bold;">הפק קוד QR לסריקה</button>
     </form>
 
     <!-- אזור הצגת ה-QR -->
     <div id="qrCard" class="qr-card">
         <h3 id="t-qrReadyTitle"></h3>
-        <div id="qrcode"></div>
+        <div id="qrcode-container">
+            <canvas id="qrCanvas"></canvas>
+        </div>
         <p id="t-qrInstructions" style="margin-top: 10px; font-size: 0.9rem; color: #444;"></p>
+        <button type="button" class="secondary" onclick="editForm()" style="margin-top: 15px;">חזור לעריכת הטופס</button>
     </div>
 
     <script>
         let currentLang = 'he';
-        const canvas = document.getElementById('sigCanvas');
-        const ctx = canvas.getContext('2d');
-        let isDrawing = false, hasSignature = false;
-
-        let strokes = [];
-        let currentStroke = [];
-
-        function resizeCanvas() { 
-            canvas.width = canvas.offsetWidth; 
-            canvas.height = 140; 
-        }
-        window.addEventListener('resize', resizeCanvas);
-        setTimeout(resizeCanvas, 100);
-
-        function startDraw(e) { 
-            isDrawing = true; 
-            hasSignature = true; 
-            ctx.beginPath(); 
-            currentStroke = [];
-            addPoint(e); 
-        }
-
-        function endDraw() { 
-            if (isDrawing && currentStroke.length > 0) {
-                strokes.push(currentStroke);
-            }
-            isDrawing = false; 
-        }
-
-        function draw(e) {
-            if (!isDrawing) return;
-            e.preventDefault();
-            addPoint(e);
-        }
-
-        function addPoint(e) {
-            const rect = canvas.getBoundingClientRect();
-            const clientX = e.touches ? e.touches[0].clientX : e.clientX;
-            const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-            
-            const x = Math.round(((clientX - rect.left) / canvas.width) * 100);
-            const y = Math.round(((clientY - rect.top) / canvas.height) * 100);
-            
-            currentStroke.push(x, y);
-
-            ctx.lineWidth = 2; 
-            ctx.strokeStyle = '#000';
-            ctx.lineTo(clientX - rect.left, clientY - rect.top); 
-            ctx.stroke();
-        }
-
-        canvas.addEventListener('mousedown', startDraw); 
-        canvas.addEventListener('mousemove', draw); 
-        canvas.addEventListener('mouseup', endDraw);
-        canvas.addEventListener('touchstart', startDraw); 
-        canvas.addEventListener('touchmove', draw); 
-        canvas.addEventListener('touchend', endDraw);
-
-        function clearCanvas() { 
-            ctx.clearRect(0, 0, canvas.width, canvas.height); 
-            hasSignature = false; 
-            strokes = [];
-            currentStroke = [];
-        }
 
         function buildForm() {
             const condContainer = document.getElementById('conditionsContainer');
@@ -166,8 +99,8 @@
         }
 
         function generateQR() {
-            if (!hasSignature || strokes.length === 0) {
-                alert(currentLang === 'he' ? "אנא חתום/י על הטופס" : "Please provide a signature");
+            if (typeof QRious === 'undefined') {
+                alert(currentLang === 'he' ? "ספריית ה-QR לא נטענה. ודא חיבור לרשת." : "QR library not loaded.");
                 return;
             }
 
@@ -185,32 +118,32 @@
                 }
             }
 
-            // Payload
             const payload = {
                 v: 1,
                 cond: selectedConds,
-                ans: answers,
-                sg: strokes
+                ans: answers
             };
 
-            const qrContainer = document.getElementById('qrcode');
-            qrContainer.innerHTML = "";
-
             try {
-                new QRCode(qrContainer, {
-                    text: JSON.stringify(payload),
-                    width: 260,
-                    height: 260,
-                    correctLevel: QRCode.CorrectLevel.L
+                new QRious({
+                    element: document.getElementById('qrCanvas'),
+                    value: JSON.stringify(payload),
+                    size: 260,
+                    level: 'L'
                 });
 
                 document.getElementById('healthForm').style.display = 'none';
                 document.getElementById('qrCard').style.display = 'block';
                 window.scrollTo(0, 0);
             } catch (err) {
-                alert(currentLang === 'he' ? "שגיאה בייצור קוד QR" : "Error generating QR");
-                console.error(err);
+                alert((currentLang === 'he' ? "שגיאה בייצור קוד QR: " : "Error generating QR: ") + err.message);
+                console.error("QR Error:", err);
             }
+        }
+
+        function editForm() {
+            document.getElementById('qrCard').style.display = 'none';
+            document.getElementById('healthForm').style.display = 'block';
         }
 
         switchLang('he');
