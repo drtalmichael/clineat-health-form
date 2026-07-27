@@ -22,39 +22,25 @@
 <body>
 
     <div class="lang-picker">
-        <button class="lang-btn secondary" onclick="switchLang('he')">עברית</button>
-        <button class="lang-btn secondary" onclick="switchLang('en')">English</button>
+        <button type="button" class="lang-btn secondary" onclick="switchLang('he')">עברית</button>
+        <button type="button" class="lang-btn secondary" onclick="switchLang('en')">English</button>
     </div>
 
     <h2 id="t-title"></h2>
     <p id="t-subtitle" style="color: #666;"></p>
 
     <form id="healthForm" onsubmit="event.preventDefault(); generateQR();">
-        
-        <!-- 1. פרטים אישיים -->
-        <h4 id="t-personalInfo"></h4>
-        <div class="grid">
-            <div><label id="t-fullName"></label><input type="text" id="fullName" required></div>
-            <div><label id="t-idNumber"></label><input type="text" id="idNumber" required></div>
-        </div>
-        <div class="grid">
-            <div><label id="t-dob"></label><input type="date" id="dob" required></div>
-            <div><label id="t-phone"></label><input type="tel" id="phone" required></div>
-        </div>
-        <label id="t-email"></label><input type="email" id="email">
-        <label id="t-emergencyContact"></label><input type="text" id="emergencyContact">
 
-        <!-- 2. מחלות ורקע -->
-        <hr>
+        <!-- 1. היסטוריה רפואית ומחלות -->
         <h4 id="t-medHistoryTitle"></h4>
         <div class="grid-checkboxes" id="conditionsContainer"></div>
 
-        <!-- 3. 33 השאלות -->
+        <!-- 2. 33 השאלות הרפואיות -->
         <hr>
         <h4 id="t-questionsTitle"></h4>
         <div id="questionsContainer"></div>
 
-        <!-- 4. חתימה -->
+        <!-- 3. הצהרה וחתימה -->
         <hr>
         <h4 id="t-signature"></h4>
         <p id="t-declarationText" style="font-size: 0.85rem; color: #555;"></p>
@@ -64,11 +50,11 @@
         <button type="submit" id="t-generateQr" style="margin-top: 20px; font-weight: bold;">הפק קוד QR לסריקה</button>
     </form>
 
-    <!-- אזור ה-QR -->
+    <!-- אזור הצגת ה-QR -->
     <div id="qrCard" class="qr-card">
         <h3 id="t-qrReadyTitle"></h3>
         <div id="qrcode"></div>
-        <p id="t-qrInstructions"></p>
+        <p id="t-qrInstructions" style="margin-top: 10px; font-size: 0.9rem; color: #444;"></p>
     </div>
 
     <script>
@@ -77,26 +63,67 @@
         const ctx = canvas.getContext('2d');
         let isDrawing = false, hasSignature = false;
 
-        function resizeCanvas() { canvas.width = canvas.offsetWidth; canvas.height = 140; }
+        let strokes = [];
+        let currentStroke = [];
+
+        function resizeCanvas() { 
+            canvas.width = canvas.offsetWidth; 
+            canvas.height = 140; 
+        }
         window.addEventListener('resize', resizeCanvas);
         setTimeout(resizeCanvas, 100);
 
-        function startDraw(e) { isDrawing = true; hasSignature = true; ctx.beginPath(); draw(e); }
-        function endDraw() { isDrawing = false; }
+        function startDraw(e) { 
+            isDrawing = true; 
+            hasSignature = true; 
+            ctx.beginPath(); 
+            currentStroke = [];
+            addPoint(e); 
+        }
+
+        function endDraw() { 
+            if (isDrawing && currentStroke.length > 0) {
+                strokes.push(currentStroke);
+            }
+            isDrawing = false; 
+        }
+
         function draw(e) {
             if (!isDrawing) return;
             e.preventDefault();
+            addPoint(e);
+        }
+
+        function addPoint(e) {
             const rect = canvas.getBoundingClientRect();
             const clientX = e.touches ? e.touches[0].clientX : e.clientX;
             const clientY = e.touches ? e.touches[0].clientY : e.clientY;
-            ctx.lineWidth = 2; ctx.strokeStyle = '#000';
-            ctx.lineTo(clientX - rect.left, clientY - rect.top); ctx.stroke();
-        }
-        canvas.addEventListener('mousedown', startDraw); canvas.addEventListener('mousemove', draw); canvas.addEventListener('mouseup', endDraw);
-        canvas.addEventListener('touchstart', startDraw); canvas.addEventListener('touchmove', draw); canvas.addEventListener('touchend', endDraw);
-        function clearCanvas() { ctx.clearRect(0, 0, canvas.width, canvas.height); hasSignature = false; }
+            
+            const x = Math.round(((clientX - rect.left) / canvas.width) * 100);
+            const y = Math.round(((clientY - rect.top) / canvas.height) * 100);
+            
+            currentStroke.push(x, y);
 
-        // בניית השאלון בצורה דינמית
+            ctx.lineWidth = 2; 
+            ctx.strokeStyle = '#000';
+            ctx.lineTo(clientX - rect.left, clientY - rect.top); 
+            ctx.stroke();
+        }
+
+        canvas.addEventListener('mousedown', startDraw); 
+        canvas.addEventListener('mousemove', draw); 
+        canvas.addEventListener('mouseup', endDraw);
+        canvas.addEventListener('touchstart', startDraw); 
+        canvas.addEventListener('touchmove', draw); 
+        canvas.addEventListener('touchend', endDraw);
+
+        function clearCanvas() { 
+            ctx.clearRect(0, 0, canvas.width, canvas.height); 
+            hasSignature = false; 
+            strokes = [];
+            currentStroke = [];
+        }
+
         function buildForm() {
             const condContainer = document.getElementById('conditionsContainer');
             condContainer.innerHTML = '';
@@ -139,18 +166,16 @@
         }
 
         function generateQR() {
-            if (!hasSignature) {
+            if (!hasSignature || strokes.length === 0) {
                 alert(currentLang === 'he' ? "אנא חתום/י על הטופס" : "Please provide a signature");
                 return;
             }
 
-            // איסוף מחלות מסומנות
             let selectedConds = [];
             for (let key in translations[currentLang].conditions) {
                 if (document.getElementById(`cond_${key}`)?.checked) selectedConds.push(key);
             }
 
-            // איסוף תשובות ל-33 השאלות (מקודד מרוכז לצמצום גודל ה-QR)
             let answers = {};
             for (let i = 1; i <= 33; i++) {
                 const rad = document.querySelector(`input[name="q${i}"]:checked`)?.value;
@@ -160,34 +185,34 @@
                 }
             }
 
+            // Payload
             const payload = {
                 v: 1,
-                t: Date.now(),
-                fn: document.getElementById('fullName').value.trim(),
-                id: document.getElementById('idNumber').value.trim(),
-                dob: document.getElementById('dob').value,
-                ph: document.getElementById('phone').value.trim(),
-                em: document.getElementById('email').value.trim(),
-                ec: document.getElementById('emergencyContact').value.trim(),
                 cond: selectedConds,
                 ans: answers,
-                sg: canvas.toDataURL('image/png', 0.2) // דחיסת חתימה
+                sg: strokes
             };
 
-            document.getElementById('qrcode').innerHTML = "";
-            new QRCode(document.getElementById('qrcode'), {
-                text: JSON.stringify(payload),
-                width: 260,
-                height: 260,
-                correctLevel: QRCode.CorrectLevel.L
-            });
+            const qrContainer = document.getElementById('qrcode');
+            qrContainer.innerHTML = "";
 
-            document.getElementById('healthForm').style.display = 'none';
-            document.getElementById('qrCard').style.display = 'block';
-            window.scrollTo(0, document.body.scrollHeight);
+            try {
+                new QRCode(qrContainer, {
+                    text: JSON.stringify(payload),
+                    width: 260,
+                    height: 260,
+                    correctLevel: QRCode.CorrectLevel.L
+                });
+
+                document.getElementById('healthForm').style.display = 'none';
+                document.getElementById('qrCard').style.display = 'block';
+                window.scrollTo(0, 0);
+            } catch (err) {
+                alert(currentLang === 'he' ? "שגיאה בייצור קוד QR" : "Error generating QR");
+                console.error(err);
+            }
         }
 
-        // טעינה ראשונית
         switchLang('he');
     </script>
 </body>
